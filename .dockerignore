@@ -1,0 +1,10 @@
+.env
+.env.local
+.env.*
+*.db
+node_modules
+.git
+
+
+
+.next

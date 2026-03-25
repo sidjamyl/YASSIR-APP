@@ -1,0 +1,397 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../prisma/generated/client"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum TypeFormation {
+  presentiel
+  distanciel
+  e_learning
+}
+
+// Add a new enum for the formation type
+enum FormationType {
+  interne
+  externe
+}
+
+enum StatutFormation {
+  non_faite
+  en_cours
+  completee
+}
+
+enum StatusSession {
+  planifiee
+  en_cours
+  terminee
+  annulee
+}
+
+enum RoleUtilisateur {
+  utilisateur
+  admin
+}
+
+enum EtatValidation {
+  en_attente
+  validee
+  rejetee
+}
+
+model Siege {
+  id    Int     @id @default(autoincrement())
+  code  String  @unique
+  nom   String
+  actif Boolean @default(true)
+
+  utilisateurs Utilisateur[]
+  sessions     Session[]
+}
+
+model Categorie {
+  id    Int     @id @default(autoincrement())
+  code  String  @unique
+  nom   String
+  actif Boolean @default(true)
+
+  utilisateurs Utilisateur[]
+}
+
+model Utilisateur {
+  id               Int         @id @default(autoincrement())
+  nom              String
+  matricule        String      @unique
+  prenom           String
+  email            String      @unique
+  mot_de_passe     String
+  photo_url        String?
+  date_recrutement DateTime
+  date_naissance   DateTime?
+  sexe             String? // "M" ou "F"
+  droits_id        Int?        @default(1)
+  actif            Boolean     @default(true)
+  droits           DroitAcces? @relation(fields: [droits_id], references: [id])
+
+  manager_id              Int?
+  manager                 Utilisateur?     @relation("ManagerEmployes", fields: [manager_id], references: [id])
+  employes                Utilisateur[]    @relation("ManagerEmployes")
+  manager_history         ManagerHistory[] @relation("EmployeeManagerHistory")
+  managed_history_entries ManagerHistory[] @relation("AssignedManagerHistory")
+
+  categorie_id Int?
+  categorie    Categorie? @relation(fields: [categorie_id], references: [id])
+
+  validations        CachetValidation[]
+  mobilites          Mobilite[]
+  formations         FormationAssignee[]
+  sessions_inscrites SessionInscription[]
+  sous_comptes       SousCompte[]
+  siege_id           Int                  @default(1)
+  siege              Siege                @relation(fields: [siege_id], references: [id])
+}
+
+model ManagerHistory {
+  id             Int       @id @default(autoincrement())
+  utilisateur_id Int
+  manager_id     Int?
+  date_debut     DateTime
+  date_fin       DateTime?
+
+  utilisateur Utilisateur  @relation("EmployeeManagerHistory", fields: [utilisateur_id], references: [id], onDelete: Cascade)
+  manager     Utilisateur? @relation("AssignedManagerHistory", fields: [manager_id], references: [id], onDelete: SetNull)
+
+  @@index([utilisateur_id])
+  @@index([manager_id])
+  @@index([utilisateur_id, date_fin])
+  @@index([utilisateur_id, date_debut])
+}
+
+model DroitAcces {
+  id                            Int     @id @default(autoincrement())
+  peut_voir_tous_les_passeports Boolean @default(false)
+  peut_ajouter_formation        Boolean @default(false)
+  peut_valider_formations       Boolean @default(false)
+  peut_modifier_mobilite        Boolean @default(false)
+  peut_assigner_formation       Boolean @default(false)
+  peut_voir_stats_globale       Boolean @default(false)
+
+  utilisateurs Utilisateur[]
+  sous_comptes SousCompte[]
+}
+
+enum TypeRaison {
+  mutation
+  promotion
+  retrogradation
+  reconversion
+  premier_poste
+}
+
+model Mobilite {
+  id             Int        @id @default(autoincrement())
+  utilisateur_id Int
+  poste_id       Int
+  date_debut     DateTime
+  date_fin       DateTime? // Null si poste actuel
+  cachet_id      Int? // Nullable si pas encore validé
+  raison         TypeRaison @default(premier_poste)
+
+  utilisateur Utilisateur       @relation(fields: [utilisateur_id], references: [id])
+  poste       Poste             @relation(fields: [poste_id], references: [id])
+  cachet      CachetValidation? @relation(fields: [cachet_id], references: [id])
+
+  formations_assignees FormationAssignee[]
+}
+
+model Formation {
+  id                Int           @id @default(autoincrement())
+  nom               String
+  obligatoire       Boolean
+  description       String        @db.Text
+  generique         Boolean       @default(true)
+  type              FormationType @default(interne)
+  delai_validation  Int? // Délai de validation en jours, null si pas applicable
+  created_by_import Boolean       @default(false)
+
+  sessions    Session[]
+  postes      FormationPoste[] // Relation inverse avec FormationPoste
+  assignees   FormationAssignee[] // Relation inverse avec FormationAssignee
+  partenaires Partenaire[]        @relation("PartenaireFormations")
+}
+
+model Poste {
+  id          Int     @id @default(autoincrement())
+  nom         String
+  description String? @db.Text
+
+  formations FormationPoste[] // Relation many-to-many avec Formation
+  mobilites  Mobilite[]
+}
+
+// Nouvelle table de jonction pour la relation many-to-many
+model FormationPoste {
+  id           Int @id @default(autoincrement())
+  formation_id Int
+  poste_id     Int
+
+  formation Formation @relation(fields: [formation_id], references: [id], onDelete: Cascade)
+  poste     Poste     @relation(fields: [poste_id], references: [id], onDelete: Cascade)
+
+  @@unique([formation_id, poste_id])
+  @@index([formation_id])
+  @@index([poste_id])
+}
+
+model FormationAssignee {
+  id                 Int             @id @default(autoincrement())
+  utilisateur_id     Int
+  formation_id       Int
+  mobilite_id        Int
+  date_assignation   DateTime
+  statut             StatutFormation
+  date_debut         DateTime? // Null si non commencée
+  date_fin           DateTime? // Null si pas encore complétée
+  competence_acquise EtatValidation  @default(en_attente)
+  valide_par_manager EtatValidation  @default(en_attente)
+  session_id         Int? // Référence à la session si issue d'une inscription
+
+  utilisateur           Utilisateur                    @relation(fields: [utilisateur_id], references: [id])
+  formation             Formation                      @relation(fields: [formation_id], references: [id])
+  mobilite              Mobilite                       @relation(fields: [mobilite_id], references: [id])
+  session               Session?                       @relation(fields: [session_id], references: [id])
+  attestation_documents FormationAttestationDocument[]
+
+  @@index([utilisateur_id])
+  @@index([formation_id])
+  @@index([mobilite_id])
+  @@index([session_id])
+}
+
+model CachetValidation {
+  id              Int      @id @default(autoincrement())
+  mobilite_id     Int
+  valide_par      Int
+  date_validation DateTime
+  commentaire     String   @db.Text
+
+  validateur Utilisateur @relation(fields: [valide_par], references: [id])
+  mobilites  Mobilite[]
+}
+
+// Ajouter ce nouveau modèle après le modèle Formation
+model Session {
+  id                         Int                      @id @default(autoincrement())
+  formation_id               Int
+  nom                        String
+  date_debut                 DateTime
+  date_fin                   DateTime
+  date_ouverture_inscription DateTime
+  date_fermeture_inscription DateTime
+  quota                      Int
+  lieu                       String?
+  description                String?                  @db.Text
+  statut                     StatusSession            @default(planifiee)
+  durée                     Int?
+  delai_validation           Int? // Délai de validation en jours, null si pas applicable
+  budget_ht                  Float? // Budget pédagogique Hors Taxe
+  budget_ttc                 Float? // Budget pédagogique TTC
+  nom_formateur              String? // Nom du formateur
+  imputable_taxe             Boolean                  @default(false) // Imputable à la taxe oui/non
+  formation                  Formation                @relation(fields: [formation_id], references: [id])
+  inscriptions               SessionInscription[]
+  formation_assignees        FormationAssignee[]
+  seances                    Seance[]
+  siege_id                   Int                      @default(1)
+  siege                      Siege                    @relation(fields: [siege_id], references: [id])
+  partenaire_id              Int?
+  partenaire                 Partenaire?              @relation("PartenaireSessions", fields: [partenaire_id], references: [id])
+  support_documents          SessionSupportDocument[]
+
+  @@index([formation_id])
+}
+
+model SessionSupportDocument {
+  id          Int      @id @default(autoincrement())
+  session_id  Int
+  file_name   String
+  mime_type   String
+  file_size   Int
+  content     Bytes    @db.LongBlob
+  uploaded_at DateTime @default(now())
+
+  session Session @relation(fields: [session_id], references: [id], onDelete: Cascade)
+
+  @@index([session_id])
+}
+
+model FormationAttestationDocument {
+  id                    Int      @id @default(autoincrement())
+  formation_assignee_id Int
+  file_name             String
+  mime_type             String
+  file_size             Int
+  content               Bytes    @db.LongBlob
+  uploaded_at           DateTime @default(now())
+
+  formation_assignee FormationAssignee @relation(fields: [formation_assignee_id], references: [id], onDelete: Cascade)
+
+  @@index([formation_assignee_id])
+}
+
+// Séance : sous-session avec date et durée
+model Seance {
+  id           Int      @id @default(autoincrement())
+  session_id   Int
+  date         DateTime
+  duree_heures Float // Durée en heures
+  description  String?
+
+  session   Session    @relation(fields: [session_id], references: [id], onDelete: Cascade)
+  presences Presence[]
+
+  @@index([session_id])
+}
+
+// Présence/Absence d'un inscrit à une séance
+model Presence {
+  id             Int     @id @default(autoincrement())
+  seance_id      Int
+  inscription_id Int
+  present        Boolean @default(true)
+
+  seance      Seance             @relation(fields: [seance_id], references: [id], onDelete: Cascade)
+  inscription SessionInscription @relation(fields: [inscription_id], references: [id], onDelete: Cascade)
+
+  @@unique([seance_id, inscription_id])
+  @@index([seance_id])
+  @@index([inscription_id])
+}
+
+// Relation qui relie une Session à un Utilisateur avec un statut personnalisé
+model SessionInscription {
+  id                     Int                 @id @default(autoincrement())
+  session_id             Int
+  utilisateur_id         Int
+  statut                 String              @default("non_faite") // non_faite, en_cours, completee
+  date_inscription       DateTime            @default(now())
+  date_debut             DateTime? // Si null, pas encore commencée
+  date_fin               DateTime? // Si null, pas encore terminée
+  commentaire            String?
+  validee                Boolean             @default(false)
+  convertie_en_formation Boolean             @default(false)
+  rejetee                Boolean             @default(false)
+  session                Session             @relation(fields: [session_id], references: [id], onDelete: Cascade)
+  utilisateur            Utilisateur         @relation(fields: [utilisateur_id], references: [id], onDelete: Cascade)
+  services               InscriptionService? // Relation vers les services (hébergement, transport, restauration)
+  presences              Presence[]
+
+  @@index([session_id])
+  @@index([utilisateur_id])
+}
+
+// Services logistiques d'une inscription (hébergement, transport, restauration)
+model InscriptionService {
+  id                      Int     @id @default(autoincrement())
+  inscription_id          Int     @unique
+  hebergement             Boolean @default(false)
+  hebergement_montant_ht  Float? // Montant HT
+  hebergement_montant     Float? // Montant TTC
+  transport               Boolean @default(false)
+  transport_montant_ht    Float? // Montant HT
+  transport_montant       Float? // Montant TTC
+  restauration            Boolean @default(false)
+  restauration_montant_ht Float? // Montant HT
+  restauration_montant    Float? // Montant TTC
+
+  inscription SessionInscription @relation(fields: [inscription_id], references: [id], onDelete: Cascade)
+
+  @@index([inscription_id])
+}
+
+// Add the VerificationToken model required by NextAuth
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Partenaire {
+  id                Int         @id @default(autoincrement())
+  nom               String
+  type              String // "entreprise" ou "particulier"
+  description       String?     @db.Text
+  rc                String? // Registre de Commerce
+  nif               String? // Numéro d'Identification Fiscale
+  nis               String? // Numéro d'Identification Statistique
+  rib               String? // Relevé d'Identité Bancaire
+  created_by_import Boolean     @default(false)
+  sessions          Session[]   @relation("PartenaireSessions")
+  formations        Formation[] @relation("PartenaireFormations")
+}
+
+model Budget {
+  id      Int @id @default(autoincrement())
+  annee   Int @unique
+  montant Int // en DZD
+}
+
+model SousCompte {
+  id             Int     @id @default(autoincrement())
+  utilisateur_id Int
+  droits_id      Int
+  label          String? // Ex: "Compte Admin", "Compte Manager"
+
+  utilisateur Utilisateur @relation(fields: [utilisateur_id], references: [id], onDelete: Cascade)
+  droits      DroitAcces  @relation(fields: [droits_id], references: [id])
+
+  @@unique([utilisateur_id, droits_id])
+  @@index([utilisateur_id])
+}

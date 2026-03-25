@@ -1,0 +1,11 @@
+export { BasePage } from './base.page';
+export { LoginPage } from './login.page';
+export { DashboardPage } from './dashboard.page';
+export { FormationsPage } from './formations.page';
+export { SessionsPage } from './sessions.page';
+export { EmployeesPage } from './employees.page';
+export { PostesPage } from './postes.page';
+export { PartenairesPage } from './partenaires.page';
+export { BudgetPage } from './budget.page';
+export { PasseportPage } from './passeport.page';
+export { ValidationPage } from './validation.page';
